@@ -227,13 +227,16 @@ class Writer:
              for s in subquestions], ensure_ascii=False)
         user = user_tpl.format(question=question, language=language,
                                evidence_json=ev_json, subquestions_json=sq_json)
-        # BUG3: language rule at the START and the END of the user prompt
+        # BUG3: language rule at the START and the END of the user prompt.
+        # La lingua e' quella GLOBALE del report (report_language o lingua
+        # della domanda): la regola nomina proprio quella, non "italiano" fisso.
+        from app.lang_check import language_name
         lang_rule = (f"REGOLA LINGUA OBBLIGATORIA: scrivi l'INTERO report "
                      f"(titolo, testo, sintesi, incertezze) esclusivamente in "
-                     f"italiano ({language}), anche se le fonti sono in inglese "
-                     f"o in un'altra lingua. Traduci concetti e citazioni; "
-                     f"mantieni in lingua originale SOLO nomi propri, sigle e "
-                     f"termini tecnici senza equivalente comune.")
+                     f"{language_name(language)} ({language}), anche se le fonti "
+                     f"sono in inglese o in un'altra lingua. Traduci concetti e "
+                     f"citazioni; mantieni in lingua originale SOLO nomi propri, "
+                     f"sigle e termini tecnici senza equivalente comune.")
         user = f"{lang_rule}\n\n{user}\n\n{lang_rule}"
 
         data = await self._ask(system_tpl, user)

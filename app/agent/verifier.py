@@ -183,11 +183,14 @@ def _replace_claim(markdown: str, claim_text: str, new_text: str) -> str | None:
     group = m.group(0)
     cites = "".join(_CITE_TOKEN.findall(group))
     punct = _TRAILING_PUNCT.search(_claim_parts(claim_text)[1])
-    rebuilt = new_text.strip()
-    if punct:
-        rebuilt = rebuilt.rstrip(_TRAILING_PUNCT.pattern.strip("[]+")) + punct.group(0)
-    if cites:
-        rebuilt += " " + cites
+    body = new_text.strip()
+    tail = punct.group(0) if punct else ""
+    if tail:
+        body = body.rstrip(_TRAILING_PUNCT.pattern.strip("[]+"))
+    # marker PRIMA della punteggiatura finale, come writer._rebuild_span e
+    # citations._rebuild_cluster: cosi' la frase corretta resta attribuibile
+    # al claim (span) e il popover della citazione lo ritrova
+    rebuilt = body + ((" " + cites) if cites else "") + tail
     return markdown[:m.start()] + rebuilt + markdown[m.end():]
 
 

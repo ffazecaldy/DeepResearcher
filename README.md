@@ -79,6 +79,37 @@ Per questo il default è il **routing per-decisione**: `is_relevant`→Laya, res
 
 Copertura: planner, schemi JSON, normalizzazione/dedup URL, SSRF guard, estrazione, fetcher (server HTTP locale: redirect, robots, 404, vuoti), searcher, reader (quote inventate → scartate), decision engine (Laya fake + fallback), writer, verifier, provenance, server API, E2E mock completo.
 
+## Evaluation harness (Fase 1, offline e deterministico)
+
+```bash
+.venv/Scripts/python.exe -m pytest tests/eval -q             # 16 query IT/EN in ~6s (marker pytest: eval)
+.venv/Scripts/python.exe tests/eval/run_eval.py              # tabella + report JSON in tests/eval/results/
+.venv/Scripts/python.exe tests/eval/run_eval.py --write-baseline   # dopo un cambio intenzionale
+.venv/Scripts/python.exe tests/eval/build_corpus.py          # rigenera il corpus da dataset_spec.py
+```
+
+Dataset (`tests/eval/dataset_spec.py`, corpus in `tests/eval/corpus/`): 16 query complesse (8 IT / 8 EN), 2 sotto-domande ciascuna, 4 fonti pertinenti su domini distinti + 1 distrattore, documenti HTML/PDF passati dall'**estrazione reale** (trafilatura, pypdf). Search, fetch e LLM sono scriptati; orchestrator, reader, gap checker, writer, verifier, storage e provenance sono il codice reale, senza rete.
+
+| Trappola | Attesa | Chi la prende |
+|---|---|---|
+| claim senza evidenza / con id inesistente | scartato | Writer |
+| numero non presente nell'evidenza | WEAKENED | guardia numerica del Verifier |
+| fatto forte («dimostra», «proves») su sole fonti secondarie | WEAKENED | guardia attribuzione |
+| quote con popolazione, claim che la omette | WEAKENED | guardia popolazione |
+| CORRECTED + seconda verifica confermata | CORRECTED, testo sostituito | Verifier |
+| «12.000» vs «12000» | VERIFIED | **xfail**: falso positivo noto della guardia numerica |
+
+Metriche per run (`app/eval/metrics.py`, tutte calcolate in codice; in `RunOutcome.stats["eval"]`, `runs.limits_json` e `GET /api/runs/{id}/metrics`):
+
+| Metrica | Definizione |
+|---|---|
+| Unsupported Claim Rate | merit = (CORRECTED+REMOVED+WEAKENED)/claim; technical = FAILED/claim (verifica non conclusa, non merito) |
+| Citation Precision | marker `[n]` del report il cui claim owner (per posizione) ha verdict supportato; i marker non attribuibili sono contati a parte (`unowned`) |
+| Evidence Coverage | sotto-domande coperte (≥2 fonti indipendenti) / totali |
+| Latenza e token per fase | da `ctx.timings`: secondi, chiamate LLM e delta token per `plan`, `search`, `fetch+judge`, `read(LLM)`, `gap_check(LLM)`, `writer`, `verifier` |
+
+`tests/eval/baseline.json` fissa l'aggregato scriptato (deterministico): `test_aggregate_matches_baseline` fallisce se una modifica cambia claim, verdetti, citation precision o token per fase.
+
 ## Sicurezza
 
 - **SSRF**: solo http/https, blocco IP privati/loopback/metadata, ri-validazione a ogni redirect, blocklist domini.

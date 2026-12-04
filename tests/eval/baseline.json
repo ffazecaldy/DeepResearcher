@@ -1,0 +1,36 @@
+{
+  "cases": 16,
+  "claims": 74,
+  "verdicts": {
+    "CORRECTED": 2,
+    "FAILED": 0,
+    "REMOVED": 0,
+    "VERIFIED": 64,
+    "WEAKENED": 8
+  },
+  "merit_rate": 0.135,
+  "technical_rate": 0.0,
+  "citation_markers": 74,
+  "citation_precision": 0.892,
+  "unowned_markers": 0,
+  "grounded_facts_failed": 0,
+  "coverage_ratio_mean": 1.0,
+  "phase_calls": {
+    "fetch+judge": 0,
+    "gap_check(LLM)": 16,
+    "plan": 16,
+    "read(LLM)": 64,
+    "search": 0,
+    "verifier": 76,
+    "writer": 16
+  },
+  "phase_tokens": {
+    "fetch+judge": 0,
+    "gap_check(LLM)": 6603,
+    "plan": 6531,
+    "read(LLM)": 17205,
+    "search": 0,
+    "verifier": 12190,
+    "writer": 16235
+  }
+}

@@ -131,7 +131,10 @@ def _rebuild_cluster(span_text: str, marker: str) -> str:
     at the end of the sentence (before the trailing punctuation)."""
     t = _MARKER.sub(" ", span_text)
     t = re.sub(r" {2,}", " ", t).strip()
-    m = _TRAILING_PUNCT.search(t)
+    # punteggiatura FINALE della frase (ancorata in coda, come writer._rebuild_span):
+    # con search() libero un punto interno ("n. 174465", "Dr. Watson") spostava il
+    # marker DOPO il punto di fine frase e la frase non era piu' attribuibile
+    m = re.search(r"[.!?…]+$", t)
     if m and m.end() == len(t):
         return f"{t[:m.start()].rstrip()} {marker}{t[m.start():]}"
     return f"{t} {marker}".strip()

@@ -238,6 +238,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"passed": result.passed, "issues": result.issues,
                 "checked_sentences": result.checked_sentences}
 
+    # ---------- metrics (Fase 1: copertura, claim, citazioni, fasi) ----------
+    @app.get("/api/runs/{run_id}/metrics")
+    async def run_metrics(run_id: str) -> dict[str, Any]:
+        """Metriche del run: schema storico di metrics_for_run + sezione 'eval'
+        (UCR, citation precision, copertura, latenza/token per fase)."""
+        if storage.get_run(run_id) is None:
+            raise HTTPException(404, "run non trovato")
+        from app.eval.metrics import metrics_from_storage
+        return metrics_from_storage(storage, run_id)
+
     # ---------- exports ----------
     @app.get("/api/runs/{run_id}/report.md")
     async def report_md(run_id: str) -> PlainTextResponse:

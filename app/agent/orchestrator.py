@@ -33,6 +33,21 @@ def _unwrap(x):
     return x[0] if isinstance(x, tuple) else x
 
 
+def _eval_summary(*, markdown, claims, evidences, subquestions, gap_status,
+                  timings, usage_delta) -> dict:
+    """Metriche di verifica del run calcolate in codice (app.eval.metrics):
+    claim non supportati, citation precision, copertura, latenza e token per
+    fase. Un errore qui non deve MAI fermare la finalizzazione del run."""
+    try:
+        from app.eval.metrics import summarize_run
+        return summarize_run(markdown=markdown, claims=claims, evidences=evidences,
+                             subquestions=subquestions, gap_status=gap_status,
+                             timings=timings, usage_delta=usage_delta)
+    except Exception as exc:  # noqa: BLE001 - metriche best-effort
+        log.warning("metriche eval non calcolate: %s", exc)
+        return {}
+
+
 @dataclass
 class RunContext:
     """Per-run isolated state (P0-4): the orchestrator instance is shared
@@ -53,6 +68,11 @@ class RunContext:
     # norm_url -> primo ciclo in cui la fonte e' stata acquisita
     # (rileva ri-letture di URL noti con contenuto aggiornato)
     url_seen_cycle: dict = field(default_factory=dict)
+    # snapshot (llm_calls, tokens_in, tokens_out) del client LLM a inizio run:
+    # i contatori sono cumulativi di processo, l'usage del run e' il DELTA
+    usage_start: tuple = (0, 0, 0)
+    # lingua GLOBALE del report (report_language o lingua della domanda)
+    report_lang: str = "it"
 
 
 class Orchestrator:
@@ -112,6 +132,27 @@ class Orchestrator:
         self.bus.publish(Event(type=type_, run_id=ctx.run_id, cycle=cycle,
                                payload=payload))
 
+    # ---------- usage / timing per fase ----------
+    def _usage_snapshot(self) -> tuple[int, int, int]:
+        """(llm_calls, tokens_in, tokens_out) del client LLM condiviso. I contatori
+        sono CUMULATIVI DI PROCESSO: run e fasi registrano sempre dei delta
+        rispetto a uno snapshot (esatti a run sequenziali; approssimati solo
+        se due run condividono il client in parallelo)."""
+        return (int(getattr(self.llm, "llm_calls", 0) or 0),
+                int(getattr(self.llm, "tokens_in", 0) or 0),
+                int(getattr(self.llm, "tokens_out", 0) or 0))
+
+    def _timing_row(self, cycle: int, step: str, t0: float,
+                    u0: tuple[int, int, int]) -> dict:
+        """Riga di ctx.timings: secondi della fase + delta dei contatori LLM
+        (calls, tin, tout) dallo snapshot ``u0`` preso a inizio fase."""
+        u1 = self._usage_snapshot()
+        return {"cycle": cycle, "step": step,
+                "s": round(time.perf_counter() - t0, 1),
+                "calls": max(0, u1[0] - u0[0]),
+                "tin": max(0, u1[1] - u0[1]),
+                "tout": max(0, u1[2] - u0[2])}
+
     def _snowball_queries(self, ctx, cycle: int, seen_urls: set[str]):
         """B4: i candidate snowball diventano query "site-direct" (URL fetch).
 
@@ -133,6 +174,8 @@ class Orchestrator:
     async def run(self, question: str, language: str, depth: Depth, run_id: str,
                   cancel: asyncio.Event) -> RunOutcome:
         ctx = RunContext(run_id=run_id)
+        ctx.usage_start = self._usage_snapshot()
+        ctx.report_lang = (self.settings.report_language or language or "it").strip() or "it"
         decisions = (self.decisions.bind(run_id)
                      if hasattr(self.decisions, "bind") else self.decisions)
         self.storage.usage_init(run_id)
@@ -175,6 +218,7 @@ class Orchestrator:
         accepted: list = []  # per-cycle; definita anche quando `items` è vuoto
         report_md = ""
         report_claims = []
+        report_status_by_id: dict = {}  # ultimo gap status per sotto-domanda
         attempts = 0  # writer language regenerations
 
         try:
@@ -227,6 +271,8 @@ class Orchestrator:
                 if plan is None:
                     self.emit(ctx, "planning_started", cycle,
                           note="Il bot sta analizzando la domanda e scegliendo le pagine")
+                    _t_plan = time.perf_counter()
+                    _u_plan = self._usage_snapshot()
                     # B5: la lingua del piano segue la lingua GLOBALE del report,
                     # non la lingua della domanda (coerenza titolo/sotto-domande/report)
                     plan_lang = (self.settings.report_language
@@ -259,9 +305,11 @@ class Orchestrator:
                     self.emit(ctx, "plan_generated", cycle, title=plan.title,
                               subquestions=[s.text for s in subquestions],
                               queries=[q.text for q in plan.queries[:cap]])
+                    ctx.timings.append(self._timing_row(cycle, "plan", _t_plan, _u_plan))
 
                 # ---- search ----
                 _t_search = time.perf_counter()
+                _u_search = self._usage_snapshot()
                 # B6: sotto-domande aperte (dal gap report del ciclo precedente);
                 # vuote al ciclo 1 (non c'e' ancora nulla da riusare)
                 open_sqs: list[SubQuestion] = []
@@ -360,12 +408,13 @@ class Orchestrator:
                 new_urls = len(items)
                 self.emit(ctx, "search_result_found", cycle, count=len(items))
                 t_search = time.perf_counter() - _t_search
-                ctx.timings.append({"cycle": cycle, "step": "search",
-                                      "s": round(t_search, 1)})
+                ctx.timings.append(self._timing_row(cycle, "search", _t_search,
+                                                    _u_search))
                 log.debug("[TEMPI] ciclo %s search=%.1fs", cycle, t_search)
                 self._maybe_emit_usage(ctx)
                 if items:
                     _t_fetch = time.perf_counter()
+                    _u_fetch = self._usage_snapshot()
                     def _fetch_event(kind: str, url: str) -> None:
                         # registro: pagine servite dalla cache disco (nessun download)
                         if kind == "source_cache_hit":
@@ -457,11 +506,12 @@ class Orchestrator:
                         for u in (doc.links or [])[:10]:
                             ctx.snowball.propose(u)
                     t_fetch = time.perf_counter() - _t_fetch
-                    ctx.timings.append({"cycle": cycle, "step": "fetch+judge",
-                                          "s": round(t_fetch, 1)})
+                    ctx.timings.append(self._timing_row(cycle, "fetch+judge", t_fetch,
+                                                        _u_fetch))
                     log.debug("[TEMPI] ciclo %s fetch+judge=%.1fs", cycle, t_fetch)
                     accepted_docs.extend(accepted)
                     _t_read = time.perf_counter()
+                    _u_read = self._usage_snapshot()
                     # B6: budget evidenze condiviso tra read e riuso nel ciclo
                     cycle_budget_box = [_MAX_EVIDENCES_PER_CYCLE]
                     new_evs = await self._read_docs(ctx, question, cycle, accepted,
@@ -478,8 +528,9 @@ class Orchestrator:
                     evidences.extend(reused_evs)
                     # registro: evidenze prodotte dal RIUSO di chunk gia' in storage
                     ctx.cycle_acc["reused_evidences"] = len(reused_evs)
-                    ctx.timings.append({"cycle": cycle, "step": "read(LLM)",
-                                          "s": round(time.perf_counter() - _t_read, 1)})
+                    ctx.timings.append(self._timing_row(cycle, "read(LLM)",
+                                                        time.perf_counter() - _t_read,
+                                                        _u_read))
                     log.debug("[TEMPI] ciclo %s read=%.1fs", cycle,
                               time.perf_counter() - _t_read)
                     self._maybe_emit_usage(ctx)
@@ -537,6 +588,7 @@ class Orchestrator:
 
                 # ---- gap check (coverage decided in code) ----
                 _t_gap = time.perf_counter()
+                _u_gap = self._usage_snapshot()
                 self.emit(ctx, "gap_check_started", cycle)
                 for doc in accepted:
                     seen_urls.add(doc.url)
@@ -550,8 +602,9 @@ class Orchestrator:
                 gap_new_queries = list(report.new_queries)
                 report_status_by_id = dict(report.status_by_id)
                 report_covered_ids = set(report.covered_subquestions)
-                ctx.timings.append({"cycle": cycle, "step": "gap_check(LLM)",
-                                      "s": round(time.perf_counter() - _t_gap, 1)})
+                ctx.timings.append(self._timing_row(cycle, "gap_check(LLM)",
+                                                    time.perf_counter() - _t_gap,
+                                                    _u_gap))
                 log.debug("[TEMPI] ciclo %s gap=%.1fs", cycle,
                           time.perf_counter() - _t_gap)
 
@@ -605,6 +658,8 @@ class Orchestrator:
                 limit_note = (limit_note if
                               stop_reason.startswith("LIMITE_") else
                               f"Terminazione: {stop_reason} — {stop_detail}")
+                _t_writer = time.perf_counter()
+                _u_writer = self._usage_snapshot()
                 draft = await self.writer.write(question, out_lang, subquestions,
                                                 evidences, limit_note=limit_note)
                 # BUG3: automatic language check, max 2 regenerations
@@ -618,6 +673,7 @@ class Orchestrator:
                     draft = await self.writer.write(
                         question, out_lang, subquestions, evidences,
                         limit_note=limit_note)
+                ctx.timings.append(self._timing_row(0, "writer", _t_writer, _u_writer))
                 log.debug("[WRITER] completato in %.1fs (rigenerazioni=%s, "
                           "italiano=%s)", time.perf_counter() - t_write, attempts,
                           looks_italian(draft.markdown))
@@ -650,7 +706,10 @@ class Orchestrator:
                     # le copie cross-platform della stessa pubblicazione
                     object.__setattr__(e, "identity_key",
                                        id_by_src.get(e.source_id) or "")
+                _t_ver = time.perf_counter()
+                _u_ver = self._usage_snapshot()
                 verified = await self.verifier.verify(question, draft, ev_map, src_map)
+                ctx.timings.append(self._timing_row(0, "verifier", _t_ver, _u_ver))
                 for c in verified.claims:
                     self.storage.add_verification(run_id, c.claim_id,
                                                   c.verdict or "FAILED",
@@ -733,6 +792,20 @@ class Orchestrator:
 
         # ---- persist report / outcome ----
         md_path = json_path = None
+        # usage del run = DELTA dei contatori del client LLM dallo snapshot di
+        # inizio run (i contatori sono cumulativi di processo: il valore grezzo
+        # e' quello del run solo al primo run di un processo). Scritto PRIMA
+        # dell'export di report.json cosi' il file porta l'usage reale.
+        _u_end = self._usage_snapshot()
+        usage_delta = tuple(max(0, c - s) for c, s in zip(_u_end, ctx.usage_start))
+        self.storage.usage_inc(
+            run_id,
+            llm_calls=usage_delta[0],
+            llm_tokens_in=usage_delta[1],
+            llm_tokens_out=usage_delta[2],
+            laya_decisions=getattr(decisions, "counts", {}).get("laya", 0),
+            llm_decisions=getattr(decisions, "counts", {}).get("llm", 0),
+        )
         if report_md:
             report_id = f"rep_{run_id}"
             self.storage.save_report(run_id, report_id, question[:120], report_md)
@@ -772,16 +845,6 @@ class Orchestrator:
         # registro di ciclo consultabile (ciclo -> payload cycle_registry),
         # persistito in runs.limits_json sotto la chiave "cycles"
         stats["cycles"] = ctx.stats.get("cycles_registry", {})
-        # usage counters (llm client counters are process-cumulative: exact in CLI,
-        # approximate for a long-lived server sharing one client across runs)
-        self.storage.usage_inc(
-            run_id,
-            llm_calls=getattr(self.llm, "llm_calls", 0),
-            llm_tokens_in=getattr(self.llm, "tokens_in", 0),
-            llm_tokens_out=getattr(self.llm, "tokens_out", 0),
-            laya_decisions=getattr(decisions, "counts", {}).get("laya", 0),
-            llm_decisions=getattr(decisions, "counts", {}).get("llm", 0),
-        )
         # P1-9: limit_note only for REAL limits, never for normal termination
         real_limit = stop_reason.startswith("LIMITE_") or limit_note.startswith(
             ("max_", "Limite", "budget"))
@@ -789,6 +852,17 @@ class Orchestrator:
                                 bool(real_limit), limit_note if real_limit else "")
         stats["limit_reached"] = real_limit
         stats["stop_reason"] = stop_reason
+        # usage per run (delta dallo snapshot di inizio run) nelle stats
+        # persistite, prima di limits_json
+        stats["llm_calls"] = usage_delta[0]
+        stats["llm_tokens_in"] = usage_delta[1]
+        stats["llm_tokens_out"] = usage_delta[2]
+        # metriche di verifica calcolate in codice (Fase 1), persistite con
+        # le altre stats in runs.limits_json
+        stats["eval"] = _eval_summary(
+            markdown=report_md, claims=report_claims, evidences=evidences,
+            subquestions=subquestions, gap_status=report_status_by_id,
+            timings=ctx.timings, usage_delta=usage_delta)
         # P1-9: persistence errors must surface, not vanish
         self.storage._exec("UPDATE runs SET limits_json=? WHERE id=?",
                            (json.dumps(stats, ensure_ascii=False), run_id))
@@ -797,9 +871,6 @@ class Orchestrator:
                   0, status=status, limit_note=limit_note if real_limit else "",
                   stop_reason=stop_reason)
         usage = self.storage.usage_for_run(run_id) or {}
-        stats["llm_calls"] = getattr(self.llm, "llm_calls", 0)
-        stats["llm_tokens_in"] = getattr(self.llm, "tokens_in", 0)
-        stats["llm_tokens_out"] = getattr(self.llm, "tokens_out", 0)
         stats["usage_db"] = usage
         return RunOutcome(run_id=run_id, status=status, question=question,
                           language=language, markdown_path=md_path,

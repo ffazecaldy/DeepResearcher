@@ -39,3 +39,13 @@ def looks_italian(text: str, min_tokens: int = 40) -> bool:
     if it == 0:
         return False
     return it / en >= 0.5  # italian must reach at least half the english count
+
+
+_LANG_NAMES = {"it": "italiano", "en": "inglese"}
+
+
+def language_name(code: str | None) -> str:
+    """Nome leggibile della lingua del report ('it' -> 'italiano',
+    'en' -> 'inglese', 'en-US' -> 'inglese'); fallback al codice stesso."""
+    c = (code or "").strip().lower().replace("_", "-").split("-")[0]
+    return _LANG_NAMES.get(c, c) or "italiano"

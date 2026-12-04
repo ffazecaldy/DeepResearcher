@@ -14,7 +14,12 @@ import re
 _FACTUAL = re.compile(
     r"\d|%\b|\bsecondo\b|\bdimostr\w+|\bstudi\b|\banalisi\b|\bdati\b", re.IGNORECASE)
 _SKIP = re.compile(
-    r"^[>\-*#]|\]|^\s*$|\bNota\b|non verificata|Metodo e limiti", re.IGNORECASE)
+    # righe non di prosa: blockquote/elenchi/intestazioni/vuote, definizioni di
+    # riferimento che iniziano con "[", righe di servizio. NON si saltano le
+    # righe che contengono un marker [n]: sono i paragrafi citati, cioe' quasi
+    # tutto il report (il vecchio "\]" disattivava di fatto il controllo P0-3).
+    r"^[>\-*#]|^\s*\[|^\s*$|\bNota\b|non verificata|non coperta|Metodo e limiti",
+    re.IGNORECASE)
 
 
 def _sentences(markdown: str) -> list[tuple[int, str, int]]:
