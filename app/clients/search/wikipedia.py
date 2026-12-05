@@ -9,6 +9,7 @@ usato come rete di sicurezza, non come motore principale.
 from __future__ import annotations
 
 import re
+from itertools import zip_longest
 
 import httpx
 
@@ -66,16 +67,25 @@ class WikipediaSearchClient(SearchClient):
         return out
 
     async def search(self, query: str, max_results: int) -> list[SearchResultItem]:
-        """Search the configured edition; top up from the fallback edition."""
-        items = await self._search_lang(query, max_results, self._lang)
-        if len(items) < max_results and self._fallback != self._lang:
-            seen = {i.title for i in items}
-            try:
-                extra = await self._search_lang(query, max_results, self._fallback)
-            except SearchApiError:  # l'edizione principale ha risposto: basta quella
-                extra = []
-            items.extend(x for x in extra if x.title not in seen)
-        return items[:max_results]
+        """Intercala l'edizione principale e quella di completamento (it, en, it,
+        en...): il Searcher tiene al piu' max_pages_per_domain per dominio, cosi'
+        passano voci di entrambe le edizioni invece delle prime N di una sola."""
+        primary = await self._search_lang(query, max_results, self._lang)
+        if self._fallback == self._lang:
+            return primary[:max_results]
+        try:
+            extra = await self._search_lang(query, max_results, self._fallback)
+        except SearchApiError:  # l'edizione principale ha risposto: basta quella
+            extra = []
+        seen: set[str] = set()
+        out: list[SearchResultItem] = []
+        for pair in zip_longest(primary, extra):
+            for it in pair:
+                if it is None or it.title in seen:
+                    continue
+                seen.add(it.title)
+                out.append(it)
+        return out[:max_results]
 
 
 __all__ = ["WikipediaSearchClient"]

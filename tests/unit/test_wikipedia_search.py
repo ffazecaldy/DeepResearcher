@@ -47,19 +47,22 @@ async def test_parses_results_and_tops_up_from_english_edition():
     await c.aclose()
 
 
-async def test_no_english_call_when_primary_edition_fills_the_quota():
+async def test_editions_are_interleaved_and_deduped():
+    calls: list[str] = []
+
     def handler(request):
+        calls.append(str(request.url))
+        lang = "it" if "it.wikipedia.org" in str(request.url) else "en"
         return httpx.Response(200, json=_payload(
-            *[_payload_row(i) for i in range(3)]))
+            *[{"title": f"Voce {lang} {i}", "pageid": (100 if lang == "en" else 0) + i + 1,
+               "snippet": ""} for i in range(3)]))
 
     c = _client(handler)
-    out = await c.search("q", 3)
-    assert len(out) == 3 and all(i.url.startswith("https://it.wikipedia.org/") for i in out)
+    out = await c.search("q", 5)
+    assert [i.title for i in out] == ["Voce it 0", "Voce en 0", "Voce it 1", "Voce en 1", "Voce it 2"]
+    assert [i.url.split("//")[1].split(".")[0] for i in out] == ["it", "en", "it", "en", "it"]
+    assert len(calls) == 2
     await c.aclose()
-
-
-def _payload_row(i):
-    return {"title": f"Voce {i}", "pageid": i + 1, "snippet": ""}
 
 
 async def test_rate_limit_raises_after_retry(monkeypatch):
