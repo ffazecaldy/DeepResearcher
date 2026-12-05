@@ -49,3 +49,29 @@ def language_name(code: str | None) -> str:
     'en' -> 'inglese', 'en-US' -> 'inglese'); fallback al codice stesso."""
     c = (code or "").strip().lower().replace("_", "-").split("-")[0]
     return _LANG_NAMES.get(c, c) or "italiano"
+
+
+# marcatori (con spazi ai lati, sul testo normalizzato " ... ") italiani e
+# inglesi: prime evidenze accentuali, poi bilancio dei marcatori funzionali
+_IT_MARKS = ("perché", "cos'è", " il ", " lo ", " la ", " gli ", " le ", " del ",
+             " della ", " dei ", " delle ", " nel ", " nella ", " sul ", " sulla ",
+             " sono ", " non ", " quanto ", " quanta ", " quanti ", " quante ",
+             " quando ", " dove ", " miglior ", " migliori ", " senza ", " fino ",
+             " chi ", " come ", " cosa ", " quale ", " quali ", " storia ")
+_EN_MARKS = (" the ", " is ", " are ", " was ", " were ", " what ", " how ",
+             " which ", " why ", " who ", " does ", " and ", " with ", " from ",
+             " about ", " best ", " much ", " many ", " should ", " there ")
+_ACCENTS = ("à", "è", "é", "ì", "ò", "ù")
+
+
+def detect_language(question: str) -> str:
+    """'it' o 'en' dalla domanda (usato da server e CLI). Prima gli accenti,
+    poi il bilancio dei marcatori funzionali; senza indizi -> 'en'."""
+    low = " " + re.sub(r"\s+", " ", (question or "").lower().strip()) + " "
+    if any(a in low for a in _ACCENTS) or "perché" in low or "cos'è" in low:
+        return "it"
+    it = sum(low.count(m) for m in _IT_MARKS)
+    en = sum(low.count(m) for m in _EN_MARKS)
+    if it != en:
+        return "it" if it > en else "en"
+    return "it" if any(m in low for m in _IT_MARKS) else "en"

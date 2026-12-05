@@ -506,7 +506,7 @@ class Orchestrator:
                         for u in (doc.links or [])[:10]:
                             ctx.snowball.propose(u)
                     t_fetch = time.perf_counter() - _t_fetch
-                    ctx.timings.append(self._timing_row(cycle, "fetch+judge", t_fetch,
+                    ctx.timings.append(self._timing_row(cycle, "fetch+judge", _t_fetch,
                                                         _u_fetch))
                     log.debug("[TEMPI] ciclo %s fetch+judge=%.1fs", cycle, t_fetch)
                     accepted_docs.extend(accepted)
@@ -529,7 +529,7 @@ class Orchestrator:
                     # registro: evidenze prodotte dal RIUSO di chunk gia' in storage
                     ctx.cycle_acc["reused_evidences"] = len(reused_evs)
                     ctx.timings.append(self._timing_row(cycle, "read(LLM)",
-                                                        time.perf_counter() - _t_read,
+                                                        _t_read,
                                                         _u_read))
                     log.debug("[TEMPI] ciclo %s read=%.1fs", cycle,
                               time.perf_counter() - _t_read)
@@ -603,7 +603,7 @@ class Orchestrator:
                 report_status_by_id = dict(report.status_by_id)
                 report_covered_ids = set(report.covered_subquestions)
                 ctx.timings.append(self._timing_row(cycle, "gap_check(LLM)",
-                                                    time.perf_counter() - _t_gap,
+                                                    _t_gap,
                                                     _u_gap))
                 log.debug("[TEMPI] ciclo %s gap=%.1fs", cycle,
                           time.perf_counter() - _t_gap)

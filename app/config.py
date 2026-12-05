@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     search_provider: SearchProvider = SearchProvider.TAVILY
     # B4: provider extra in cascata (CSV, es. "duckduckgo,tavily"); vuoto = solo primario
     search_providers: str = ""
+    # provider keyless (duckduckgo): le query di un ciclo partono in SEQUENZA,
+    # distanziate di questo intervallo, invece che tutte in parallelo (un burst
+    # di 6 richieste insieme fa scattare il rate-limit per IP: 202/403)
+    search_stagger_s: float = 1.0
     tavily_api_key: str = ""
     tavily_base_url: str = "https://api.tavily.com"
     brave_api_key: str = ""

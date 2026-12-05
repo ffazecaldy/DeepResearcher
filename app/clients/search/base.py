@@ -34,6 +34,9 @@ class SearchClient(abc.ABC):
     """
 
     name: str
+    # provider keyless/best-effort (nessuna API key): soggetto a rate-limit per
+    # IP -> il Searcher non gli lancia tutte le query in parallelo
+    keyless: bool = False
 
     @abc.abstractmethod
     async def search(self, query: str, max_results: int) -> list[SearchResultItem]:

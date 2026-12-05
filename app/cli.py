@@ -14,10 +14,8 @@ from app.logging_setup import configure_logging
 
 
 def _detect_language(question: str) -> str:
-    italian_marks = ("à", "è", "é", "ì", "ò", "ù", "perché", "come ", "qual ",
-                     "quali", "chi ", "cos'è", "storia ")
-    low = question.lower()
-    return "it" if any(m in low for m in italian_marks) else "en"
+    from app.lang_check import detect_language
+    return detect_language(question)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:

@@ -51,6 +51,11 @@ class MultiProviderSearchClient(SearchClient):
             raise SearchApiError("MultiProviderSearchClient: nessun provider")
         self._clients = clients
 
+    @property
+    def keyless(self) -> bool:
+        # basta UN provider keyless nella cascata per rispettare lo stagger
+        return any(getattr(c, "keyless", False) for c in self._clients)
+
     async def search(self, query: str,
                      max_results: int) -> list[SearchResultItem]:
         merged: list[SearchResultItem] = []

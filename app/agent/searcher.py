@@ -46,11 +46,22 @@ class Searcher:
 
     async def run_queries(self, queries: list[GeneratedQuery],
                           max_pages_per_query: int) -> list[SearchResultItem]:
-        """Run all queries in parallel; per-query failures never crash the run."""
-        results = await asyncio.gather(
-            *(self._run_one(q, max_pages_per_query) for q in queries),
-            return_exceptions=True,
-        )
+        """Run all queries (parallel for keyed providers; sequential + stagger for
+        keyless ones, which rate-limit by IP); per-query failures never crash the run."""
+        if getattr(self._client, "keyless", False) and len(queries) > 1:
+            results: list = []
+            for i, q in enumerate(queries):
+                if i and self._settings.search_stagger_s > 0:
+                    await asyncio.sleep(self._settings.search_stagger_s)
+                try:
+                    results.append(await self._run_one(q, max_pages_per_query))
+                except Exception as exc:  # noqa: BLE001 - isolata per query
+                    results.append(exc)
+        else:
+            results = await asyncio.gather(
+                *(self._run_one(q, max_pages_per_query) for q in queries),
+                return_exceptions=True,
+            )
         flat: list[SearchResultItem] = []
         for q, res in zip(queries, results):
             if isinstance(res, BaseException):

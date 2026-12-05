@@ -189,6 +189,10 @@ def check_case(case, storage, run_id, outcome) -> dict:
     checks["usage_db_matches_stats"] = (
         udb.get("llm_calls") == stats.get("llm_calls")
         and udb.get("llm_tokens_in") == stats.get("llm_tokens_in"))
+    checks["report_json_provenance"] = None  # compilato sotto se il report esiste
+    # i tempi di fase devono essere durate reali (secondi), non perf_counter
+    checks["timings_sane"] = all(0 <= float(r.get("s", 0)) < 30
+                                 for r in stats.get("timings", [])) if stats.get("timings") else None
     if outcome.json_path:
         payload = json.loads(Path(outcome.json_path).read_text(encoding="utf-8"))
         checks["report_json_usage_nonzero"] = (payload.get("usage") or {}).get("llm_calls", 0) > 0

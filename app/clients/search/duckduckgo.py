@@ -205,6 +205,7 @@ class DuckDuckGoSearchClient:
     """Scrapes the DDG HTML endpoint; keyless but more fragile than APIs."""
 
     name = "duckduckgo"
+    keyless = True  # HTML scraping senza API key: rate-limit per IP (202/403)
 
     def __init__(self, timeout_s: float = 20.0):
         # plain browser UA: DDG rejects UAs advertising automation
