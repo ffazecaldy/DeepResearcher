@@ -165,12 +165,9 @@ class ZaiWebSearchClient(SearchClient):
             item.get("text") or ""
             for item in (result.get("content") or [])
             if isinstance(item, dict) and item.get("type", "text") == "text")
-        try:
-            rows = json.loads(text) if text.strip() else []
-        except ValueError as exc:
-            raise SearchApiError("zai: contenuto del tool non JSON") from exc
+        rows = _decode_rows(text)
         out: list[SearchResultItem] = []
-        for i, r in enumerate(rows if isinstance(rows, list) else []):
+        for i, r in enumerate(rows):
             if not isinstance(r, dict):
                 continue
             url = str(r.get("link") or r.get("url") or "").strip()
@@ -180,6 +177,27 @@ class ZaiWebSearchClient(SearchClient):
                 query_id="", url=url, title=str(r.get("title") or "").strip(),
                 snippet=str(r.get("content") or "").strip(), position=i))
         return out[:max_results]
+
+
+def _decode_rows(text: str) -> list:
+    """Il server MCP DOPPIA la serializzazione: ``text`` e' il JSON di una
+    stringa JSON che contiene l'array dei risultati. Si decodifica finche'
+    esce una stringa; dizionari con una lista dentro (results/search_result)
+    vengono spacchettati; qualsiasi altra forma -> lista vuota."""
+    data: object = None
+    try:
+        data = json.loads(text) if text.strip() else []
+        for _ in range(3):
+            if isinstance(data, str):
+                data = json.loads(data)
+    except ValueError as exc:
+        raise SearchApiError("zai: contenuto del tool non JSON") from exc
+    if isinstance(data, dict):
+        for key in ("search_result", "results", "data", "items"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return []
+    return data if isinstance(data, list) else []
 
 
 __all__ = ["ZaiWebSearchClient", "DEFAULT_ENDPOINT"]

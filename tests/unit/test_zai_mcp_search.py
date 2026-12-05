@@ -46,8 +46,9 @@ def _transport(state: dict, *, expire_first: bool = False):
             state["args"] = body["params"]["arguments"]
             if state.get("rpc_error"):
                 return _sse({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "boom"}})
+            # come il server reale: text = JSON di una stringa JSON (doppia serializzazione)
             return _sse({"jsonrpc": "2.0", "id": 2, "result": {"content": [
-                {"type": "text", "text": json.dumps(ROWS)}]}})
+                {"type": "text", "text": json.dumps(json.dumps(ROWS))}]}})
         return httpx.Response(400)
 
     return httpx.MockTransport(handler)
