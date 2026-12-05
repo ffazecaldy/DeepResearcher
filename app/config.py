@@ -19,6 +19,7 @@ class SearchProvider(StrEnum):
     SEARXNG = "searxng"
     DUCKDUCKGO = "duckduckgo"
     WIKIPEDIA = "wikipedia"  # fallback enciclopedico keyless (API MediaWiki)
+    ZAI = "zai"  # Z.ai Web Search MCP: chiave del GLM Coding Plan (DR_LLM_API_KEY)
 
 
 class DecisionEngineChoice(StrEnum):
@@ -63,6 +64,9 @@ class Settings(BaseSettings):
     # provider wikipedia: edizione principale (ISO 639-1); l'edizione inglese
     # completa i risultati quando servono
     wikipedia_lang: str = "it"
+    # provider zai: server MCP Web Search del GLM Coding Plan (per Zhipu/Cina:
+    # https://open.bigmodel.cn/api/mcp/web_search_prime/mcp); chiave = DR_LLM_API_KEY
+    zai_search_mcp_url: str = "https://api.z.ai/api/mcp/web_search_prime/mcp"
     tavily_api_key: str = ""
     tavily_base_url: str = "https://api.tavily.com"
     brave_api_key: str = ""

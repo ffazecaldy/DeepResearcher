@@ -207,4 +207,8 @@ def build_search_client(settings: Settings) -> SearchClient:
         from app.clients.search.wikipedia import WikipediaSearchClient
         return WikipediaSearchClient(lang=settings.wikipedia_lang,
                                      user_agent=settings.fetch_user_agent)
+    if provider is SearchProvider.ZAI:
+        from app.clients.search.zai_mcp import ZaiWebSearchClient
+        return ZaiWebSearchClient(api_key=settings.llm_api_key,
+                                  endpoint=settings.zai_search_mcp_url)
     raise SearchApiError(f"unsupported search provider: {provider!r}")
