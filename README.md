@@ -40,7 +40,7 @@ cp .env.example .env    # poi inserisci le tue chiavi in .env (mai nel codice)
 |---|---|---|
 | `DR_LLM_PROVIDER` | `openai_compat` \| `anthropic` \| `ollama` | testato: openai_compat (z.ai) |
 | `DR_LLM_MODEL` / `DR_LLM_BASE_URL` / `DR_LLM_API_KEY` | — | es. z.ai: `glm-5.3-flash` + `https://api.z.ai/api/coding/paas/v4` |
-| `DR_SEARCH_PROVIDER` | `duckduckgo` \| `tavily` \| `brave` \| `searxng` | **duckduckgo = zero API key** |
+| `DR_SEARCH_PROVIDER` | `duckduckgo` \| `tavily` \| `brave` \| `searxng` \| `wikipedia` | **duckduckgo = zero API key**; `wikipedia` = fallback enciclopedico keyless (API MediaWiki, solo voci di Wikipedia). `DR_SEARCH_PROVIDERS` = lista completa della cascata, es. `duckduckgo,wikipedia` |
 | `DR_DECISION_ENGINE` | `laya` \| `llm` | laya è opzionale: senza, tutto gira su LLM |
 | `DR_DECISION_LAYA_DECISIONS` | nomi separati da virgola | default `is_relevant` (benchmark Fase 2) |
 | `DR_MAX_CYCLES`, `DR_MAX_TOTAL_PAGES`, `DR_MAX_RUNTIME_SECONDS`, … | interi | limiti hard del run |
@@ -119,5 +119,5 @@ Metriche per run (`app/eval/metrics.py`, tutte calcolate in codice; in `RunOutco
 ## Limiti noti
 
 - Laya zero-shot è debole su choice/score in italiano (vedi benchmark): usarlo lì richiede fine-tuning.
-- DuckDuckGo keyless è best-effort (niente SLA; per uso intenso meglio Tavily free tier).
+- DuckDuckGo keyless è best-effort (niente SLA; per uso intenso meglio Tavily free tier). Se DDG rate-limita l'IP (`http 202/403` anche per ore), le query keyless di un ciclo partono già in sequenza con stagger (`DR_SEARCH_STAGGER_S`); in alternativa `DR_SEARCH_PROVIDER=wikipedia` (solo fonti enciclopediche) oppure una chiave Tavily/Brave.
 - PDF export usa font core (copertura latin-1): caratteri extra-script sostituiti.

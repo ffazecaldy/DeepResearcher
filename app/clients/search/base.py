@@ -203,4 +203,8 @@ def build_search_client(settings: Settings) -> SearchClient:
     if provider is SearchProvider.DUCKDUCKGO:
         from app.clients.search.duckduckgo import DuckDuckGoSearchClient
         return DuckDuckGoSearchClient()
+    if provider is SearchProvider.WIKIPEDIA:
+        from app.clients.search.wikipedia import WikipediaSearchClient
+        return WikipediaSearchClient(lang=settings.wikipedia_lang,
+                                     user_agent=settings.fetch_user_agent)
     raise SearchApiError(f"unsupported search provider: {provider!r}")

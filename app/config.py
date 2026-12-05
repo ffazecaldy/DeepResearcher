@@ -18,6 +18,7 @@ class SearchProvider(StrEnum):
     BRAVE = "brave"
     SEARXNG = "searxng"
     DUCKDUCKGO = "duckduckgo"
+    WIKIPEDIA = "wikipedia"  # fallback enciclopedico keyless (API MediaWiki)
 
 
 class DecisionEngineChoice(StrEnum):
@@ -59,6 +60,9 @@ class Settings(BaseSettings):
     # distanziate di questo intervallo, invece che tutte in parallelo (un burst
     # di 6 richieste insieme fa scattare il rate-limit per IP: 202/403)
     search_stagger_s: float = 1.0
+    # provider wikipedia: edizione principale (ISO 639-1); l'edizione inglese
+    # completa i risultati quando servono
+    wikipedia_lang: str = "it"
     tavily_api_key: str = ""
     tavily_base_url: str = "https://api.tavily.com"
     brave_api_key: str = ""
